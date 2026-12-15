@@ -14,8 +14,9 @@
     button.auto { background: #0f9d58; }
     button.activo { background: #d93025; color: white; }
     button.secundario { background: #f1f3f4; color: #333; }
-    .leyenda { display: flex; gap: 18px; font-size: 13px; margin: 8px 0; }
+    .leyenda { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin: 8px 0; }
     .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    #estado-nube { font-size: 11px; font-weight: 700; color: #0f9d58; background: #e6f4ea; padding: 2px 6px; border-radius: 10px; }
     #ayuda-modo { display: none; background: #fef7e0; color: #b06000; padding: 8px; border-radius: 6px; font-size: 12px; margin-top: 8px; line-height: 1.3; }
     .etiqueta-territorio { background: transparent; border: none; box-shadow: none; color: #111; font-weight: 800; font-size: 15px; text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff; pointer-events: none; }
     .etiqueta-calle { background: transparent !important; border: none !important; box-shadow: none !important; color: #263238; font-weight: 600; font-size: 10px; letter-spacing: 0.2px; text-shadow: -1px -1px 0 rgba(255,255,255,0.95), 1px -1px 0 rgba(255,255,255,0.95), -1px 1px 0 rgba(255,255,255,0.95), 1px 1px 0 rgba(255,255,255,0.95); pointer-events: none; white-space: nowrap; }
@@ -25,7 +26,10 @@
 </head>
 <body>
 <div id="panel">
-  <div style="font-size: 13px; color: #555;">Territorio</div>
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <span style="font-size: 13px; color: #555;">Territorio</span>
+    <span id="estado-nube">Conectando...</span>
+  </div>
   <select id="selector-territorio" onchange="filtrarTerritorio()"><option value="TODOS">Todos los territorios (T-1 a T-16)</option></select>
   <div id="progreso" style="font-size: 18px; font-weight: 700; margin-top: 8px;">0% (0/0 calles)</div>
   <div class="leyenda">
@@ -41,6 +45,8 @@
 </div>
 <div id="map"></div>
 <script>
+  const FIREBASE_URL = ["https://", "territorios-portal-default-rtdb", ".firebaseio.com"].join("");
+
   const leafletUrl = ["https://", "unpkg", ".com/leaflet@1.9.4/dist/leaflet"].join("");
   const turfUrl = ["https://", "unpkg", ".com/@turf/turf@6.5.0/turf.min.js"].join("");
   const lCss = document.createElement("link"); lCss.rel = "stylesheet"; lCss.href = leafletUrl + ".css"; document.head.appendChild(lCss);
@@ -49,6 +55,7 @@
 
   let map, geoData = { type: "FeatureCollection", features: new Array() };
   let capaGeoJson = null, modoActual = "normal", puntosActuales = new Array(), lineaTemporal = null, territorioActivo = "TODOS";
+  let ultimaVersionNube = "";
 
   function iniciarApp() {
     map = L.map("map", { zoomControl: false }).setView(new Array(25.632, -100.104), 15);
@@ -56,7 +63,7 @@
     L.tileLayer(["https://", "tile.openstreetmap", ".org/{z}/{x}/{y}.png"].join(""), { attribution: "&copy; OpenStreetMap", maxZoom: 19 }).addTo(map);
     map.on("zoomend", actualizarVisibilidadNombres);
     actualizarVisibilidadNombres();
-    cargarDatos();
+    cargarDatosIniciales();
   }
 
   function actualizarVisibilidadNombres() {
@@ -66,10 +73,51 @@
     else divMapa.classList.add("ocultar-calles");
   }
 
-  async function cargarDatos() {
-    const guardado = localStorage.getItem("territorios_leaflet_v1");
-    geoData = guardado ? JSON.parse(guardado) : await (await fetch("territorios.geojson")).json();
-    llenarSelector(); dibujarCapa();
+  async function cargarDatosIniciales() {
+    const badge = document.getElementById("estado-nube");
+    try {
+      const respNube = await fetch(FIREBASE_URL + "/mapa.json");
+      const datosNube = await respNube.json();
+      if (datosNube && datosNube.features) {
+        geoData = datosNube;
+        ultimaVersionNube = JSON.stringify(geoData);
+        badge.innerText = "En vivo";
+      } else {
+        const respLocal = await fetch("territorios.geojson");
+        geoData = await respLocal.json();
+        await guardarYActualizar();
+      }
+    } catch (e) {
+      const respLocal = await fetch("territorios.geojson");
+      geoData = await respLocal.json();
+      badge.innerText = "Sin conexión";
+      badge.style.background = "#fce8e6"; badge.style.color = "#c5221f";
+    }
+    llenarSelector();
+    dibujarCapa();
+    iniciarEscuchaEnVivo();
+  }
+
+  function iniciarEscuchaEnVivo() {
+    setInterval(async () => {
+      if (modoActual !== "normal") return;
+      try {
+        const resp = await fetch(FIREBASE_URL + "/mapa.json");
+        if (!resp.ok) return;
+        const datos = await resp.json();
+        if (datos && datos.features) {
+          const texto = JSON.stringify(datos);
+          if (texto !== ultimaVersionNube) {
+            ultimaVersionNube = texto;
+            geoData = datos;
+            dibujarCapa();
+          }
+          const badge = document.getElementById("estado-nube");
+          badge.innerText = "En vivo";
+          badge.style.background = "#e6f4ea"; badge.style.color = "#0f9d58";
+        }
+      } catch (e) {}
+    }, 3000);
   }
 
   function llenarSelector() {
@@ -167,8 +215,8 @@
         });
       });
 
-      guardarYActualizar();
-      alert("¡Listo! Se generaron " + creadas + " calles alineadas.");
+      await guardarYActualizar();
+      alert("¡Listo! Se generaron y sincronizaron " + creadas + " calles.");
     } catch (err) {
       alert("Error al descargar: " + err.message);
     } finally {
@@ -258,15 +306,33 @@
   }, 300);
 
   function limpiarTemporal() { puntosActuales = new Array(); if (lineaTemporal) { map.removeLayer(lineaTemporal); lineaTemporal = null; } }
-  function guardarYActualizar() { localStorage.setItem("territorios_leaflet_v1", JSON.stringify(geoData)); dibujarCapa(); }
+
+  async function guardarYActualizar() {
+    dibujarCapa();
+    const badge = document.getElementById("estado-nube");
+    badge.innerText = "Guardando...";
+    try {
+      const texto = JSON.stringify(geoData);
+      await fetch(FIREBASE_URL + "/mapa.json", { method: "PUT", body: texto });
+      ultimaVersionNube = texto;
+      badge.innerText = "En vivo";
+      badge.style.background = "#e6f4ea"; badge.style.color = "#0f9d58";
+    } catch (e) {
+      badge.innerText = "Error al guardar";
+      badge.style.background = "#fce8e6"; badge.style.color = "#c5221f";
+    }
+  }
+
   function actualizarProgreso() {
     let total = 0, listas = 0;
     geoData.features.forEach((f) => { if (f.geometry.type === "LineString" && (territorioActivo === "TODOS" || f.properties.territorio === territorioActivo)) { total++; if (f.properties.estado === "completada") listas++; } });
     document.getElementById("progreso").innerText = (total ? Math.round((listas / total) * 100) : 0) + "% (" + listas + "/" + total + " calles)";
   }
+
   function descargarRespaldo() {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(geoData, null, 2)], { type: "application/json" })); a.download = "territorios.geojson"; a.click();
   }
+
   function reiniciarCalles() {
     if (!confirm("¿Reiniciar calles a rojo?")) return;
     geoData.features.forEach((f) => { if (f.geometry.type === "LineString" && (territorioActivo === "TODOS" || f.properties.territorio === territorioActivo)) f.properties.estado = "pendiente"; });
