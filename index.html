@@ -14,9 +14,11 @@
     button.auto { background: #0f9d58; }
     button.activo { background: #d93025; color: white; }
     button.secundario { background: #f1f3f4; color: #333; }
-    .leyenda { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin: 8px 0; }
+    .leyenda { display: flex; justify-content: space-between; align-items: center; font-size: 13px; margin: 8px 0 2px 0; }
     .dot { width: 11px; height: 11px; border-radius: 50%; display: inline-block; margin-right: 4px; }
     #estado-nube { font-size: 11px; font-weight: 700; color: #0f9d58; background: #e6f4ea; padding: 2px 6px; border-radius: 10px; }
+    #btn-admin { width: auto; padding: 2px 8px; margin: 0; font-size: 11px; background: #f1f3f4; color: #555; border-radius: 10px; }
+    #herramientas-admin { display: none; border-top: 1px solid #eee; margin-top: 8px; padding-top: 4px; }
     #ayuda-modo { display: none; background: #fef7e0; color: #b06000; padding: 8px; border-radius: 6px; font-size: 12px; margin-top: 8px; line-height: 1.3; }
     .etiqueta-territorio { background: transparent; border: none; box-shadow: none; color: #111; font-weight: 800; font-size: 15px; text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff; pointer-events: none; }
     .etiqueta-calle { background: transparent !important; border: none !important; box-shadow: none !important; color: #263238; font-weight: 600; font-size: 10px; letter-spacing: 0.2px; text-shadow: -1px -1px 0 rgba(255,255,255,0.95), 1px -1px 0 rgba(255,255,255,0.95), -1px 1px 0 rgba(255,255,255,0.95), 1px 1px 0 rgba(255,255,255,0.95); pointer-events: none; white-space: nowrap; }
@@ -28,7 +30,10 @@
 <div id="panel">
   <div style="display:flex; justify-content:space-between; align-items:center;">
     <span style="font-size: 13px; color: #555;">Territorio</span>
-    <span id="estado-nube">Conectando...</span>
+    <div style="display:flex; gap:5px; align-items:center;">
+      <span id="estado-nube">Conectando...</span>
+      <button id="btn-admin" onclick="alternarAdmin()">🔒 Admin</button>
+    </div>
   </div>
   <select id="selector-territorio" onchange="filtrarTerritorio()"><option value="TODOS">Todos los territorios (T-1 a T-16)</option></select>
   <div id="progreso" style="font-size: 18px; font-weight: 700; margin-top: 8px;">0% (0/0 calles)</div>
@@ -36,15 +41,19 @@
     <span><i class="dot" style="background:#E53935"></i>Pendiente</span>
     <span><i class="dot" style="background:#43A047"></i>Lista</span>
   </div>
-  <button id="btn-auto" class="auto" onclick="generarCallesAutomaticas()">Generar calles automáticamente</button>
-  <button id="btn-dibujar" class="secundario" onclick="alternarModo('dibujar')">+ Dibujar calle manual</button>
-  <button id="btn-eliminar" class="secundario" onclick="alternarModo('eliminar')">Eliminar una calle</button>
-  <div id="ayuda-modo"></div>
-  <button class="secundario" onclick="descargarRespaldo()">Guardar respaldo (.geojson)</button>
-  <button class="secundario" onclick="reiniciarCalles()">Reiniciar calles a rojo</button>
+  <div style="font-size: 11px; color: #666; margin-top: 4px;">Toca una calle para marcarla como lista o pendiente.</div>
+  <div id="herramientas-admin">
+    <button id="btn-auto" class="auto" onclick="generarCallesAutomaticas()">Generar calles automáticamente</button>
+    <button id="btn-dibujar" class="secundario" onclick="alternarModo('dibujar')">+ Dibujar calle manual</button>
+    <button id="btn-eliminar" class="secundario" onclick="alternarModo('eliminar')">Eliminar una calle</button>
+    <div id="ayuda-modo"></div>
+    <button class="secundario" onclick="descargarRespaldo()">Guardar respaldo (.geojson)</button>
+    <button class="secundario" onclick="reiniciarCalles()">Reiniciar calles a rojo</button>
+  </div>
 </div>
 <div id="map"></div>
 <script>
+  const PIN_ADMIN = "2026";
   const FIREBASE_URL = ["https://", "territorios-portal-default-rtdb", ".firebaseio.com"].join("");
 
   const leafletUrl = ["https://", "unpkg", ".com/leaflet@1.9.4/dist/leaflet"].join("");
@@ -55,7 +64,29 @@
 
   let map, geoData = { type: "FeatureCollection", features: new Array() };
   let capaGeoJson = null, modoActual = "normal", puntosActuales = new Array(), lineaTemporal = null, territorioActivo = "TODOS";
-  let ultimaVersionNube = "";
+  let ultimaVersionNube = "", esAdmin = false;
+
+  function alternarAdmin() {
+    const panelAdmin = document.getElementById("herramientas-admin");
+    const btnAdmin = document.getElementById("btn-admin");
+    if (esAdmin) {
+      esAdmin = false;
+      alternarModo("normal");
+      panelAdmin.style.display = "none";
+      btnAdmin.innerText = "🔒 Admin";
+      btnAdmin.style.background = "#f1f3f4"; btnAdmin.style.color = "#555";
+      return;
+    }
+    const clave = prompt("Ingresa el PIN de encargado:");
+    if (clave === PIN_ADMIN) {
+      esAdmin = true;
+      panelAdmin.style.display = "block";
+      btnAdmin.innerText = "🔓 Salir";
+      btnAdmin.style.background = "#e8f0fe"; btnAdmin.style.color = "#1a73e8";
+    } else if (clave !== null) {
+      alert("PIN incorrecto.");
+    }
+  }
 
   function iniciarApp() {
     map = L.map("map", { zoomControl: false }).setView(new Array(25.632, -100.104), 15);
@@ -128,6 +159,7 @@
     });
   }
   async function generarCallesAutomaticas() {
+    if (!esAdmin) return;
     const polis = geoData.features.filter((f) => f.geometry.type.includes("Polygon") && (territorioActivo === "TODOS" || f.properties.Name === territorioActivo));
     if (!polis.length) return alert("No hay polígonos visibles.");
     if (!confirm("Se generarán las calles alineadas en " + (territorioActivo === "TODOS" ? "todos los territorios" : territorioActivo) + ". ¿Continuar?")) return;
@@ -253,7 +285,7 @@
           layer.on("click", (e) => {
             if (modoActual === "dibujar") return;
             L.DomEvent.stopPropagation(e);
-            if (modoActual === "eliminar") {
+            if (modoActual === "eliminar" && esAdmin) {
               if (confirm("¿Eliminar " + (nombre || "esta calle") + "?")) { geoData.features.splice(geoData.features.indexOf(f), 1); guardarYActualizar(); }
               return;
             }
@@ -277,10 +309,10 @@
     const btnDib = document.getElementById("btn-dibujar"), btnEli = document.getElementById("btn-eliminar"), ayuda = document.getElementById("ayuda-modo");
     btnDib.className = "secundario"; btnEli.className = "secundario"; btnDib.innerText = "+ Dibujar calle manual"; btnEli.innerText = "Eliminar una calle"; ayuda.style.display = "none";
     map.doubleClickZoom.enable(); document.getElementById("map").style.cursor = ""; limpiarTemporal();
-    if (modoActual === "dibujar") {
+    if (modoActual === "dibujar" && esAdmin) {
       btnDib.innerText = "Terminar de dibujar"; btnDib.className = "activo"; ayuda.innerHTML = "Clic en esquinas.<br><strong>Doble clic</strong> para guardar."; ayuda.style.display = "block";
       map.doubleClickZoom.disable(); document.getElementById("map").style.cursor = "crosshair";
-    } else if (modoActual === "eliminar") {
+    } else if (modoActual === "eliminar" && esAdmin) {
       btnEli.innerText = "Terminar de eliminar"; btnEli.className = "activo"; ayuda.innerHTML = "<strong>Toca una calle</strong> para borrarla."; ayuda.style.display = "block";
     }
   }
@@ -289,13 +321,13 @@
     if (!map || map._eventosListos) return;
     map._eventosListos = true;
     map.on("click", (e) => {
-      if (modoActual !== "dibujar") return;
+      if (modoActual !== "dibujar" || !esAdmin) return;
       puntosActuales.push(new Array(e.latlng.lat, e.latlng.lng));
       if (!lineaTemporal) lineaTemporal = L.polyline(puntosActuales, { color: "#E53935", weight: 5, dashArray: "6, 6" }).addTo(map);
       else lineaTemporal.setLatLngs(puntosActuales);
     });
     map.on("dblclick", (e) => {
-      if (modoActual !== "dibujar" || puntosActuales.length < 2) return;
+      if (modoActual !== "dibujar" || !esAdmin || puntosActuales.length < 2) return;
       L.DomEvent.stopPropagation(e);
       const terr = territorioActivo === "TODOS" ? (prompt("Territorio (ej. T-1):", "T-1") || "T-1") : territorioActivo;
       const nombreCalle = prompt("Nombre de la calle (opcional):", "") || "";
@@ -334,7 +366,7 @@
   }
 
   function reiniciarCalles() {
-    if (!confirm("¿Reiniciar calles a rojo?")) return;
+    if (!esAdmin || !confirm("¿Reiniciar calles a rojo?")) return;
     geoData.features.forEach((f) => { if (f.geometry.type === "LineString" && (territorioActivo === "TODOS" || f.properties.territorio === territorioActivo)) f.properties.estado = "pendiente"; });
     guardarYActualizar();
   }
